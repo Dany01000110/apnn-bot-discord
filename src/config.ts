@@ -19,11 +19,11 @@ function identifiant(nom: string): string | undefined {
 
 export interface Destination { salon: string; role?: string }
 
-/** `null` si aucun salon n'est configuré : les alertes sont alors désactivées */
-export function lireDestination(): Destination | null {
-  const salon = identifiant("DISCORD_ALERT_CHANNEL_ID");
-  const role = identifiant("DISCORD_ALERT_ROLE_ID");
-  if (!salon && role) quitter("DISCORD_ALERT_ROLE_ID est défini sans DISCORD_ALERT_CHANNEL_ID.");
+/** Salon des alertes ou des annonces du blog. `null` s'il n'est pas configuré : ces messages sont alors désactivés */
+export function lireDestination(usage: "ALERT" | "BLOG"): Destination | null {
+  const salon = identifiant(`DISCORD_${usage}_CHANNEL_ID`);
+  const role = identifiant(`DISCORD_${usage}_ROLE_ID`);
+  if (!salon && role) quitter(`DISCORD_${usage}_ROLE_ID est défini sans DISCORD_${usage}_CHANNEL_ID.`);
   return salon ? { salon, role } : null;
 }
 

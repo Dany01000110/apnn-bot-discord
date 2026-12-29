@@ -1,4 +1,4 @@
-// Garde l'incident annoncé et la maintenance en cours d'un redémarrage à l'autre. Aucun identifiant de membre.
+// Garde l'incident annoncé, la maintenance en cours et les articles annoncés d'un redémarrage à l'autre. Aucun identifiant de membre.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { GRAVITES, SUIVI_INITIAL, suiviApres, type Gravite, type Suivi } from "./incidents.ts";
@@ -52,4 +52,14 @@ export function chargerMaintenance(fichier: string): Promise<Maintenance | null>
 
 export function enregistrerMaintenance(fichier: string, maintenance: Maintenance | null): Promise<void> {
   return ecrire(fichier, maintenance);
+}
+
+/** `null` si aucun article n'a encore été retenu */
+export function chargerArticles(fichier: string): Promise<string[] | null> {
+  return lire<string[] | null>(fichier, null, (json) =>
+    Array.isArray(json) && json.every((id) => typeof id === "string") ? json : undefined);
+}
+
+export function enregistrerArticles(fichier: string, vus: string[]): Promise<void> {
+  return ecrire(fichier, vus);
 }

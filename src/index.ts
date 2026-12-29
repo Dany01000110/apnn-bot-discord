@@ -2,21 +2,26 @@ import {
   Client, Events, MessageFlags, Routes, type APIGuildMember, type ChatInputCommandInteraction,
 } from "discord.js";
 import { composer, envoyer } from "./alertes.ts";
+import { chargerFlux, composerArticle, suivreBlog } from "./blog.ts";
 import { creerCommandes } from "./commandes/index.ts";
 import { composerMaintenance } from "./commandes/maintenance.ts";
-import { lireBureau, lireDestination, obligatoire } from "./config.ts";
+import { lireBureau, lireDestination, obligatoire, type Destination } from "./config.ts";
 import { chargerEtat } from "./etat.ts";
 import { journaliserErreur } from "./journal.ts";
 import { creerLimite } from "./limite.ts";
 import { GestionMaintenance } from "./maintenance.ts";
-import { charger, chargerMaintenance, enregistrer, enregistrerMaintenance } from "./memoire.ts";
+import {
+  charger, chargerArticles, chargerMaintenance, enregistrer, enregistrerArticles, enregistrerMaintenance,
+} from "./memoire.ts";
 import { surveiller } from "./surveillance.ts";
 
 const jeton = obligatoire("DISCORD_TOKEN");
 const serveur = obligatoire("DISCORD_GUILD_ID");
-const destination = lireDestination();
+const destination = lireDestination("ALERT");
+const blog = lireDestination("BLOG");
 const bureau = lireBureau(destination);
 const FICHIER_SUIVI = "donnees/incidents.json";
+const FICHIER_BLOG = "donnees/blog.json";
 const FICHIER_MAINTENANCE = "donnees/maintenance.json";
 const autoriser = creerLimite(3000);
 
@@ -47,20 +52,39 @@ client.once(Events.ClientReady, async (pret) => {
     journaliserErreur("Installation des commandes (le bot est-il invité sur DISCORD_GUILD_ID ?)", erreur);
     await arreter(1);
   }
-  await demarrerAlertes();
+  await Promise.all([demarrerAlertes(), demarrerBlog()]);
 });
+
+// Une mauvaise configuration doit se voir au démarrage, pas le jour de la panne
+async function verifierSalon({ salon }: Destination, nom: string): Promise<void> {
+  try {
+    await client.rest.get(Routes.channel(salon));
+  } catch (erreur) {
+    journaliserErreur(`Salon ${nom} inaccessible, l'envoi sera tout de même tenté`, erreur);
+  }
+}
+
+async function demarrerBlog(): Promise<void> {
+  if (!blog) {
+    console.log("Annonces du blog désactivées : DISCORD_BLOG_CHANNEL_ID n'est pas défini.");
+    return;
+  }
+  await verifierSalon(blog, "du blog");
+  const vus = await chargerArticles(FICHIER_BLOG);
+  console.log("Annonces du blog activées.");
+  await suivreBlog(vus, {
+    chargerFlux,
+    publier: (article) => envoyer(client.rest, blog, composerArticle(article, blog.role)),
+    enregistrer: (v) => enregistrerArticles(FICHIER_BLOG, v),
+  });
+}
 
 async function demarrerAlertes(): Promise<void> {
   if (!destination) {
     console.log("Alertes désactivées : DISCORD_ALERT_CHANNEL_ID n'est pas défini.");
     return;
   }
-  // Une mauvaise configuration doit se voir au démarrage, pas le jour de la panne
-  try {
-    await client.rest.get(Routes.channel(destination.salon));
-  } catch (erreur) {
-    journaliserErreur("Salon des alertes inaccessible, l'envoi sera tout de même tenté", erreur);
-  }
+  await verifierSalon(destination, "des alertes");
   const suivi = await charger(FICHIER_SUIVI);
   console.log("Alertes activées.");
   await surveiller(suivi, {

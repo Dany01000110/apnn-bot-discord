@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.ts",
     "dev": "node --watch --env-file-if-exists=.env src/index.ts",
-    "tester-alerte": "node --env-file-if-exists=.env src/tester-alerte.ts",
+    "tester-alerte": "node --env-file-if-exists=.env src/tester-envoi.ts",
+    "tester-blog": "node --env-file-if-exists=.env src/tester-envoi.ts blog",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc"
   },
