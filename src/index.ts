@@ -1,0 +1,111 @@
+import {
+  Client, Events, MessageFlags, Routes, type APIGuildMember, type ChatInputCommandInteraction,
+} from "discord.js";
+import { composer, envoyer } from "./alertes.ts";
+import { creerCommandes } from "./commandes/index.ts";
+import { composerMaintenance } from "./commandes/maintenance.ts";
+import { lireBureau, lireDestination, obligatoire } from "./config.ts";
+import { chargerEtat } from "./etat.ts";
+import { journaliserErreur } from "./journal.ts";
+import { creerLimite } from "./limite.ts";
+import { GestionMaintenance } from "./maintenance.ts";
+import { charger, chargerMaintenance, enregistrer, enregistrerMaintenance } from "./memoire.ts";
+import { surveiller } from "./surveillance.ts";
+
+const jeton = obligatoire("DISCORD_TOKEN");
+const serveur = obligatoire("DISCORD_GUILD_ID");
+const destination = lireDestination();
+const bureau = lireBureau(destination);
+const FICHIER_SUIVI = "donnees/incidents.json";
+const FICHIER_MAINTENANCE = "donnees/maintenance.json";
+const autoriser = creerLimite(3000);
+
+// Aucun intent : le bot ne reçoit ni les messages, ni la liste des membres
+const client = new Client({ intents: [], allowedMentions: { parse: [] } });
+
+const gestion = new GestionMaintenance(await chargerMaintenance(FICHIER_MAINTENANCE), {
+  publier: async (annonce) => {
+    if (destination) await envoyer(client.rest, destination, composerMaintenance(annonce));
+  },
+  enregistrer: (m) => enregistrerMaintenance(FICHIER_MAINTENANCE, m),
+});
+
+// Les rôles sont demandés à l'API : sans intent, discord.js ne connaît pas ceux du serveur. En cas d'erreur, l'accès est refusé.
+async function estDuBureau({ guildId, user }: ChatInputCommandInteraction): Promise<boolean> {
+  if (!bureau || guildId !== serveur) return false;
+  const membre = await client.rest.get(Routes.guildMember(serveur, user.id)) as APIGuildMember;
+  return membre.roles.includes(bureau);
+}
+
+const commandes = creerCommandes({ gestion, estDuBureau: bureau ? estDuBureau : undefined });
+
+client.once(Events.ClientReady, async (pret) => {
+  try {
+    await pret.application.commands.set([...commandes.values()].map((c) => c.definition), serveur);
+    console.log(`Bot prêt, ${commandes.size} commandes installées.`);
+  } catch (erreur) {
+    journaliserErreur("Installation des commandes (le bot est-il invité sur DISCORD_GUILD_ID ?)", erreur);
+    await arreter(1);
+  }
+  await demarrerAlertes();
+});
+
+async function demarrerAlertes(): Promise<void> {
+  if (!destination) {
+    console.log("Alertes désactivées : DISCORD_ALERT_CHANNEL_ID n'est pas défini.");
+    return;
+  }
+  // Une mauvaise configuration doit se voir au démarrage, pas le jour de la panne
+  try {
+    await client.rest.get(Routes.channel(destination.salon));
+  } catch (erreur) {
+    journaliserErreur("Salon des alertes inaccessible, l'envoi sera tout de même tenté", erreur);
+  }
+  const suivi = await charger(FICHIER_SUIVI);
+  console.log("Alertes activées.");
+  await surveiller(suivi, {
+    chargerEtat,
+    annoncer: (alerte, etat) => envoyer(client.rest, destination, composer(alerte, etat, destination.role)),
+    enregistrer: (s) => enregistrer(FICHIER_SUIVI, s),
+    maintenance: gestion,
+  });
+}
+
+client.on(Events.InteractionCreate, async (interaction) => {
+  if (!interaction.isChatInputCommand()) return;
+  const commande = commandes.get(interaction.commandName);
+  if (!commande) return;
+  try {
+    if (!autoriser(interaction.user.id)) {
+      await interaction.reply({ content: "Patientez quelques secondes avant de recommencer.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    await commande.executer(interaction);
+  } catch (erreur) {
+    journaliserErreur(`Commande /${interaction.commandName}`, erreur);
+    const content = "Une erreur est survenue. Réessayez dans un instant.";
+    const envoi = interaction.deferred || interaction.replied
+      ? interaction.editReply({ content })
+      : interaction.reply({ content, flags: MessageFlags.Ephemeral });
+    await envoi.catch((e: unknown) => journaliserErreur("Réponse d'erreur", e));
+  }
+});
+
+client.on(Events.Error, (erreur) => journaliserErreur("Client Discord", erreur));
+
+async function arreter(code: number): Promise<never> {
+  await client.destroy().catch(() => {});
+  process.exit(code);
+}
+process.on("SIGINT", () => void arreter(0));
+process.on("SIGTERM", () => void arreter(0));
+// Sans ces gestionnaires, Node écrirait l'erreur entière, avec le contenu de la requête
+process.on("uncaughtException", (e) => { journaliserErreur("Erreur non gérée", e); void arreter(1); });
+process.on("unhandledRejection", (e) => { journaliserErreur("Promesse non gérée", e); void arreter(1); });
+
+try {
+  await client.login(jeton);
+} catch (erreur) {
+  journaliserErreur("Connexion à Discord", erreur);
+  await arreter(1);
+}

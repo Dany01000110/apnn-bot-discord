@@ -1,0 +1,16 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    read_only: true
+    volumes: ["donnees:/app/donnees"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Volontairement pas dns.apnn.fr : le bot doit rester joignable quand le résolveur est en panne
+    # Ces résolveurs ne voient que les noms joints par le bot, jamais ceux de /lookup
+    dns: [1.1.1.1, 86.54.11.100]
+
+volumes:
+  donnees:

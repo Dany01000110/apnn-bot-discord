@@ -1,0 +1,24 @@
+{
+  "name": "apnn-bot-discord",
+  "version": "0.1.0",
+  "description": "Bot Discord de l'APNN : état et diagnostic du résolveur dns.apnn.fr",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "dev": "node --watch --env-file-if-exists=.env src/index.ts",
+    "tester-alerte": "node --env-file-if-exists=.env src/tester-alerte.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "discord.js": "^14.29.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
