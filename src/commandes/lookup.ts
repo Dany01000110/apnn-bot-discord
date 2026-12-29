@@ -37,12 +37,13 @@ function blocReponses(r: Resultat): string {
   return "```\n" + lignes.join("\n") + "\n```" + (reste ? `\n${reste} autre(s) non affiché(s).` : "");
 }
 
-export function presenterLookup(nom: string, type: TypeDns, r: Resultat): EmbedBuilder {
+export function presenterLookup(nom: string, type: TypeDns, r: Resultat, tickets = false): EmbedBuilder {
   const v = verdict(r);
   const parties = [`\`${nom}\` · ${type}`];
   if (r.reponses.length) parties.push(blocReponses(r));
   if (v === "bloque") {
     parties.push("[Voir ce que nous filtrons et signaler une erreur](https://apnn.fr/filtrage/)");
+    if (tickets) parties.push("Bloqué à tort ? Ouvrez un ticket « Faux positif » avec `/ticket ouvrir`.");
   } else {
     for (const e of r.ede.slice(0, 3)) parties.push(`EDE ${e.code} ${neutraliser(e.texte).slice(0, 200)}`.trim());
   }
@@ -63,7 +64,7 @@ export function presenterLookup(nom: string, type: TypeDns, r: Resultat): EmbedB
     .setFooter({ text: CONFIDENTIALITE });
 }
 
-export const lookup: Commande = {
+export const creerLookup = (tickets: boolean): Commande => ({
   definition: new SlashCommandBuilder()
     .setName("lookup")
     .setDescription("Interroger le DNS de l'APNN (Discord voit le nom saisi)")
@@ -89,6 +90,6 @@ export const lookup: Commande = {
       await interaction.editReply("Le bot n'a pas obtenu de réponse de dns.apnn.fr. Voir l'état du service avec `/status`.");
       return;
     }
-    await interaction.editReply({ embeds: [presenterLookup(lu.nom, type, resultat)] });
+    await interaction.editReply({ embeds: [presenterLookup(lu.nom, type, resultat, tickets)] });
   },
-};
+});

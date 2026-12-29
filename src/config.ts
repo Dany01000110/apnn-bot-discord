@@ -33,3 +33,14 @@ export function lireBureau(destination: Destination | null): string | undefined 
   if (bureau && !destination) quitter("DISCORD_BUREAU_ROLE_ID est défini sans DISCORD_ALERT_CHANNEL_ID.");
   return bureau;
 }
+
+export interface ReglagesTickets { salon: string; equipe: string }
+
+/** Salon des tickets et rôle de l'équipe. `null` si aucun n'est configuré : `/ticket` n'est alors pas installée. */
+export function lireTickets(): ReglagesTickets | null {
+  const salon = identifiant("DISCORD_TICKET_CHANNEL_ID");
+  const equipe = identifiant("DISCORD_TICKET_ROLE_ID");
+  if (!salon && !equipe) return null;
+  if (!salon || !equipe) quitter("DISCORD_TICKET_CHANNEL_ID et DISCORD_TICKET_ROLE_ID vont ensemble : il en manque un.");
+  return { salon, equipe };
+}

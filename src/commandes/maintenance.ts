@@ -1,6 +1,6 @@
 import {
   EmbedBuilder, MessageFlags, SlashCommandBuilder,
-  type ChatInputCommandInteraction, type RESTPostAPIChannelMessageJSONBody,
+  type BaseInteraction, type RESTPostAPIChannelMessageJSONBody,
 } from "discord.js";
 import type { Annonce, GestionMaintenance, Maintenance } from "../maintenance.ts";
 import { COULEURS, type Commande } from "./commande.ts";
@@ -31,7 +31,7 @@ export function composerMaintenance(annonce: Annonce): RESTPostAPIChannelMessage
 
 export function creerMaintenance(
   gestion: GestionMaintenance,
-  estDuBureau: (interaction: ChatInputCommandInteraction) => Promise<boolean>,
+  estDuBureau: (interaction: BaseInteraction) => Promise<boolean>,
 ): Commande {
   return {
     definition: new SlashCommandBuilder()
