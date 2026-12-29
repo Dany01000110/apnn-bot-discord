@@ -1,8 +1,9 @@
-// Garde l'incident annoncé, la maintenance en cours, les articles annoncés et les tickets d'un redémarrage à l'autre. Aucun identifiant de membre.
+// Garde l'incident annoncé, la maintenance en cours, les articles annoncés, les tickets et le message d'état d'un redémarrage à l'autre. Aucun identifiant de membre.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { GRAVITES, SUIVI_INITIAL, suiviApres, type Gravite, type Suivi } from "./incidents.ts";
 import type { Maintenance } from "./maintenance.ts";
+import type { Emplacement } from "./statut.ts";
 import { CATEGORIES, type Registre } from "./tickets.ts";
 
 /** `defaut` si le fichier n'existe pas encore, ou si son contenu est refusé par `convertir` (qui rend alors `undefined`) */
@@ -77,4 +78,13 @@ export function chargerTickets(fichier: string): Promise<Registre> {
 
 export function enregistrerTickets(fichier: string, registre: Registre): Promise<void> {
   return ecrire(fichier, registre);
+}
+
+export function chargerStatut(fichier: string): Promise<Emplacement | null> {
+  return lire<Emplacement | null>(fichier, null, ({ salon, message }) =>
+    typeof salon === "string" && typeof message === "string" ? { salon, message } : undefined);
+}
+
+export function enregistrerStatut(fichier: string, emplacement: Emplacement): Promise<void> {
+  return ecrire(fichier, emplacement);
 }

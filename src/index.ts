@@ -1,5 +1,5 @@
 import {
-  Client, Events, MessageFlags, Routes, type APIGuildMember, type BaseInteraction, type Interaction,
+  Client, DiscordAPIError, Events, MessageFlags, RESTJSONErrorCodes, Routes, type APIGuildMember, type BaseInteraction, type Interaction,
 } from "discord.js";
 import { setTimeout as attendre } from "node:timers/promises";
 import { composer, envoyer } from "./alertes.ts";
@@ -13,10 +13,11 @@ import { journaliserErreur } from "./journal.ts";
 import { creerLimite } from "./limite.ts";
 import { GestionMaintenance } from "./maintenance.ts";
 import {
-  charger, chargerArticles, chargerMaintenance, chargerTickets,
-  enregistrer, enregistrerArticles, enregistrerMaintenance, enregistrerTickets,
+  charger, chargerArticles, chargerMaintenance, chargerStatut, chargerTickets,
+  enregistrer, enregistrerArticles, enregistrerMaintenance, enregistrerStatut, enregistrerTickets,
 } from "./memoire.ts";
 import { creerSalonTickets } from "./salon-tickets.ts";
+import { MessageStatut } from "./statut.ts";
 import { surveiller } from "./surveillance.ts";
 import { GestionTickets } from "./tickets.ts";
 
@@ -29,6 +30,7 @@ const reglagesTickets = lireTickets();
 const FICHIER_SUIVI = "donnees/incidents.json";
 const FICHIER_BLOG = "donnees/blog.json";
 const FICHIER_MAINTENANCE = "donnees/maintenance.json";
+const FICHIER_STATUT = "donnees/statut.json";
 const FICHIER_TICKETS = "donnees/tickets.json";
 const ENTRETIEN_TICKETS_MS = 3600_000;
 const autoriser = creerLimite(3000);
@@ -63,7 +65,7 @@ const commandes = creerCommandes({
     gestion: tickets,
     equipe: reglagesTickets.equipe,
     estDeLEquipe: (interaction) => aLeRole(interaction, reglagesTickets.equipe),
-    publierPanneau: (message) => envoyer(client.rest, reglagesTickets, message),
+    publierPanneau: async (message) => { await envoyer(client.rest, reglagesTickets, message); },
     actualiserPanneau: async (id, body) => { await client.rest.patch(Routes.channelMessage(reglagesTickets.salon, id), { body }); },
   } : undefined,
 });
@@ -98,7 +100,7 @@ async function demarrerBlog(): Promise<void> {
   console.log("Annonces du blog activées.");
   await suivreBlog(vus, {
     chargerFlux,
-    publier: (article) => envoyer(client.rest, blog, composerArticle(article, blog.role)),
+    publier: async (article) => { await envoyer(client.rest, blog, composerArticle(article, blog.role)); },
     enregistrer: (v) => enregistrerArticles(FICHIER_BLOG, v),
   });
 }
@@ -128,13 +130,26 @@ async function demarrerAlertes(): Promise<void> {
   }
   await verifierSalon(destination, "des alertes");
   const suivi = await charger(FICHIER_SUIVI);
+  const statut = new MessageStatut(await chargerStatut(FICHIER_STATUT), destination.salon, {
+    publier: (message) => envoyer(client.rest, destination, message),
+    modifier: async (id, body) => {
+      try {
+        await client.rest.patch(Routes.channelMessage(destination.salon, id), { body });
+        return true;
+      } catch (erreur) {
+        if (erreur instanceof DiscordAPIError && erreur.code === RESTJSONErrorCodes.UnknownMessage) return false;
+        throw erreur;
+      }
+    },
+    enregistrer: (emplacement) => enregistrerStatut(FICHIER_STATUT, emplacement),
+  });
   console.log("Alertes activées.");
   await surveiller(suivi, {
     chargerEtat,
-    annoncer: (alerte, etat) => envoyer(client.rest, destination, composer(alerte, etat, destination.role)),
+    annoncer: async (alerte, etat) => { await envoyer(client.rest, destination, composer(alerte, etat, destination.role)); },
     enregistrer: (s) => enregistrer(FICHIER_SUIVI, s),
     maintenance: gestion,
-  });
+  }, (etat) => statut.actualiser(etat, gestion.active()));
 }
 
 async function traiter(interaction: Interaction): Promise<void> {

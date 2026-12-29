@@ -35,10 +35,13 @@ export async function relever(suivi: Suivi, moyens: Moyens, maintenant = Date.no
   return observation.annonce.suivi;
 }
 
-export async function surveiller(suivi: Suivi, moyens: Moyens): Promise<never> {
+/** `afficher` reçoit chaque relevé, une fois les alertes traitées */
+export async function surveiller(suivi: Suivi, moyens: Moyens, afficher: (etat: Etat) => Promise<void>): Promise<never> {
   for (;;) {
     await moyens.maintenance.verifierEcheance();
-    suivi = await relever(suivi, moyens);
+    const etat = await moyens.chargerEtat();
+    suivi = await relever(suivi, { ...moyens, chargerEtat: async () => etat });
+    await afficher(etat);
     await attendre(INTERVALLE_MS);
   }
 }

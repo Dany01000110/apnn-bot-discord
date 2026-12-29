@@ -1,4 +1,4 @@
-import { Routes, type EmbedBuilder, type REST, type RESTPostAPIChannelMessageJSONBody } from "discord.js";
+import { Routes, type APIMessage, type EmbedBuilder, type REST, type RESTPostAPIChannelMessageJSONBody } from "discord.js";
 import { COULEURS } from "./commandes/commande.ts";
 import { presenterEtat } from "./commandes/status.ts";
 import type { Destination } from "./config.ts";
@@ -60,6 +60,7 @@ export function composer(alerte: Alerte, etat: Etat, role?: string): RESTPostAPI
 }
 
 // L'API est appelée directement : sans intent, discord.js ne tient pas à jour la liste des salons
-export async function envoyer(rest: REST, { salon }: Destination, body: RESTPostAPIChannelMessageJSONBody): Promise<void> {
-  await rest.post(Routes.channelMessages(salon), { body });
+/** Rend l'identifiant du message */
+export async function envoyer(rest: REST, { salon }: Destination, body: RESTPostAPIChannelMessageJSONBody): Promise<string> {
+  return (await rest.post(Routes.channelMessages(salon), { body }) as APIMessage).id;
 }

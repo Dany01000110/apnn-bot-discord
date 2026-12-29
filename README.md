@@ -72,6 +72,8 @@ L'incident annoncé, la maintenance en cours, les articles déjà annoncés et l
 
 Un relevé par minute, à partir de `apnn.fr/etat/serveurs.json` et d'une requête DoH réelle. Un incident ou un rétablissement est annoncé après 3 relevés consécutifs.
 
+Le salon contient aussi un message d'état permanent, modifié à chaque changement et au moins toutes les 5 minutes. S'il a été supprimé, il est publié de nouveau.
+
 | Alerte | Condition | Mention | Suspendue en maintenance |
 |---|---|---|---|
 | Panne | Tous les frontaux ou tous les résolveurs arrêtés, ou ni mesures ni DNS | Oui | Si coupure prévue |
@@ -113,6 +115,7 @@ src/
   etat.ts           état des serveurs, mêmes règles que status.js (dépôt site)
   incidents.ts      décide quand alerter, sans entrée ni sortie
   surveillance.ts   boucle de relevés
+  statut.ts         message d'état permanent
   alertes.ts        mise en forme et envoi des alertes
   maintenance.ts    maintenance en cours
   blog.ts           lecture du flux RSS et annonces
