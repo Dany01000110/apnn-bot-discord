@@ -18,7 +18,7 @@ TypeScript exécuté directement par Node, sans étape de compilation. discord.j
 | `/ticket ajouter membre` | Ajoute un membre au ticket du fil (équipe) | Privée |
 | `/ticket rouvrir numero` | Rouvre un ticket fermé (équipe) | Privée |
 | `/ticket liste` | Liste les tickets ouverts (équipe) | Privée |
-| `/ticket panneau` | Publie les boutons d'ouverture dans le salon des tickets (équipe) | Privée |
+| `/ticket panneau` | Publie la liste des sujets dans le salon des tickets (équipe) | Privée |
 
 ## Démarrer
 
@@ -40,7 +40,7 @@ Le bot s'invite avec les scopes `bot` et `applications.commands`, sans intent pr
 | `npm run typecheck` | Vérification des types |
 | `npm run tester-alerte` | Envoie un message d'essai dans le salon des alertes, avec la mention du rôle |
 | `npm run tester-blog` | Même essai dans le salon du blog |
-| `npm run tester-ticket` | Vérifie les droits du bot avec un fil d'essai, supprimé aussitôt |
+| `npm run tester-ticket` | Vérifie les droits du bot et de l'équipe, avec un fil d'essai supprimé aussitôt |
 
 ## Configuration
 
@@ -88,7 +88,7 @@ Une maintenance dure 24 heures au plus et se termine seule à l'échéance.
 
 ## Tickets
 
-Quatre sujets : faux positif, aide à la configuration, problème technique, association et adhésion. Chaque ticket est un fil privé du salon des tickets.
+Quatre sujets : faux positif, aide à la configuration, problème technique, association et adhésion. Le choix d'un sujet dans le panneau ouvre un formulaire adapté, puis un fil privé du salon des tickets. Sujets et champs sont décrits dans `SUJETS` (`src/commandes/ticket.ts`), cinq champs au plus par formulaire.
 
 - **Faux positif** : le blocage est vérifié avant l'ouverture. Un nom qui n'est pas bloqué n'ouvre pas de ticket. Le bouton « Vérifier le blocage » permet de contrôler l'exception une fois déployée.
 - **Fermeture** : par le membre, l'équipe, ou après 14 jours sans message. Le fil est verrouillé, puis supprimé 30 jours après.
@@ -97,9 +97,11 @@ Droits à régler dans le salon des tickets :
 
 | Qui | Droits |
 |---|---|
-| Bot | Voir le salon, Envoyer des messages, Intégrer des liens, Créer des fils privés, Envoyer des messages dans les fils, Gérer les fils |
+| Bot | Voir le salon, Envoyer des messages, Intégrer des liens, Créer des fils privés, Envoyer des messages dans les fils, Gérer les fils, Mentionner @everyone, @here et tous les rôles (inutile si le rôle de l'équipe est mentionnable) |
 | Équipe | Voir le salon, Envoyer des messages dans les fils, Gérer les fils (donne accès à tous les tickets) |
 | `@everyone` | Voir le salon, Envoyer des messages dans les fils. Refuser : Envoyer des messages, Créer des fils |
+
+Sans mention effective, Discord n'ajoute pas l'équipe au fil et ne signale aucune erreur. Le bot le vérifie au démarrage.
 
 ## Organisation
 
@@ -116,6 +118,7 @@ src/
   blog.ts           lecture du flux RSS et annonces
   tickets.ts        cycle de vie des tickets
   salon-tickets.ts  fils privés, par l'API Discord
+  droits.ts         contrôle des droits de l'équipe
   memoire.ts        lecture et écriture de donnees/
   commandes/        une commande par fichier, liste dans index.ts. Les textes de
                     configuration.ts suivent content/configuration.md (dépôt site)

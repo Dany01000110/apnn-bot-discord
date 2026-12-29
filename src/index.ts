@@ -7,6 +7,7 @@ import { chargerFlux, composerArticle, suivreBlog } from "./blog.ts";
 import { creerCommandes } from "./commandes/index.ts";
 import { composerMaintenance } from "./commandes/maintenance.ts";
 import { lireBureau, lireDestination, lireTickets, obligatoire, type Destination } from "./config.ts";
+import { verifierEquipe } from "./droits.ts";
 import { chargerEtat } from "./etat.ts";
 import { journaliserErreur } from "./journal.ts";
 import { creerLimite } from "./limite.ts";
@@ -63,6 +64,7 @@ const commandes = creerCommandes({
     equipe: reglagesTickets.equipe,
     estDeLEquipe: (interaction) => aLeRole(interaction, reglagesTickets.equipe),
     publierPanneau: (message) => envoyer(client.rest, reglagesTickets, message),
+    actualiserPanneau: async (id, body) => { await client.rest.patch(Routes.channelMessage(reglagesTickets.salon, id), { body }); },
   } : undefined,
 });
 
@@ -107,6 +109,11 @@ async function demarrerTickets(): Promise<void> {
     return;
   }
   await verifierSalon(reglagesTickets, "des tickets");
+  try {
+    for (const probleme of await verifierEquipe(client.rest, serveur, reglagesTickets)) console.error(`Tickets, à corriger : ${probleme}`);
+  } catch (erreur) {
+    journaliserErreur("Vérification des droits de l'équipe", erreur);
+  }
   console.log("Tickets activés.");
   for (;;) {
     await tickets.entretenir();
@@ -139,6 +146,8 @@ async function traiter(interaction: Interaction): Promise<void> {
       return;
     }
     await commande.executer(interaction);
+  } else if (interaction.isStringSelectMenu()) {
+    await commandes.get(interaction.customId.split(":")[0]!)?.menu?.(interaction);
   } else if (interaction.isButton()) {
     await commandes.get(interaction.customId.split(":")[0]!)?.bouton?.(interaction);
   } else if (interaction.isModalSubmit()) {

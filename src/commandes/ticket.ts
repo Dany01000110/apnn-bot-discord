@@ -1,33 +1,69 @@
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown, LabelBuilder, MessageFlags, ModalBuilder,
-  SlashCommandBuilder, TextInputBuilder, TextInputStyle,
+  SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
   type BaseInteraction, type ButtonInteraction, type ChatInputCommandInteraction, type ModalSubmitInteraction,
-  type RESTPostAPIChannelMessageJSONBody,
+  type RESTPostAPIChannelMessageJSONBody, type StringSelectMenuInteraction,
 } from "discord.js";
 import { interroger, lireNom, verdict, type Resultat, type Verdict } from "../dns.ts";
+import { journaliserErreur } from "../journal.ts";
 import { creerLimite } from "../limite.ts";
 import {
   CATEGORIES, CONSERVATION_JOURS, INACTIVITE_JOURS, numeroLisible, type Categorie, type GestionTickets,
 } from "../tickets.ts";
 import { COULEURS, type Commande } from "./commande.ts";
+import { GUIDES } from "./configuration.ts";
 
-interface Champ { id: string; titre: string; exemple: string; long?: true }
+interface Champ {
+  id: string;
+  titre: string;
+  aide?: string;
+  /** Liste de choix. Sans elle, le champ est un texte libre. */
+  choix?: string[];
+  long?: true;
+  facultatif?: true;
+}
+interface Sujet { emoji: string; resume: string; champs: Champ[] }
 
-const EMOJIS: Record<Categorie, string> = { "faux-positif": "🛡️", configuration: "⚙️", technique: "🔧", association: "🤝" };
-const DESCRIPTION: Champ = { id: "description", titre: "Votre demande", exemple: "Décrivez votre demande", long: true };
-const FORMULAIRES: Record<Categorie, Champ[]> = {
-  "faux-positif": [
-    { id: "domaine", titre: "Nom de domaine bloqué", exemple: "exemple.fr" },
-    { id: "description", titre: "Qu'est-ce qui ne fonctionne plus ?", exemple: "Site, application, message d'erreur", long: true },
-  ],
-  configuration: [
-    { id: "appareil", titre: "Appareil et version", exemple: "Android 16, Windows 11, box…" },
-    { id: "description", titre: "Où êtes-vous bloqué ?", exemple: "Étape, message affiché, résultat de apnn.fr/dns-check", long: true },
-  ],
-  technique: [
-    { id: "description", titre: "Quel est le problème ?", exemple: "Depuis quand, sur quel réseau, avec quel message", long: true },
-  ],
-  association: [DESCRIPTION],
+const VERIFICATION: Champ = {
+  id: "verification", titre: "Que dit apnn.fr/dns-check ?", aide: "Cette page indique si vous passez par nos DNS", facultatif: true,
+  choix: ["J'utilise l'APNN, en chiffré", "J'utilise l'APNN, sans chiffrement", "Je n'utilise pas l'APNN", "Je n'ai pas essayé"],
+};
+// Cinq champs au plus par formulaire : c'est la limite de Discord
+const SUJETS: Record<Categorie, Sujet> = {
+  "faux-positif": {
+    emoji: "🛡️", resume: "Un site ou une application est bloqué à tort",
+    champs: [
+      { id: "domaine", titre: "Nom de domaine bloqué", aide: "Exemple : exemple.fr. En cas de doute, l'adresse du site" },
+      { id: "usage", titre: "Où le blocage se produit-il ?", choix: ["Site web", "Application mobile", "Logiciel ou jeu", "Objet connecté ou TV", "Autre"] },
+      { id: "description", titre: "Qu'est-ce qui ne fonctionne plus ?", aide: "Page blanche, connexion impossible, message d'erreur…", long: true },
+    ],
+  },
+  configuration: {
+    emoji: "⚙️", resume: "Utiliser nos DNS sur un appareil ou une box",
+    champs: [
+      { id: "appareil", titre: "Appareil ou logiciel", choix: [...Object.values(GUIDES).map((g) => g.nom), "Autre"] },
+      { id: "version", titre: "Modèle et version", aide: "Exemples : Galaxy S25 sous Android 16, Livebox 7", facultatif: true },
+      VERIFICATION,
+      { id: "description", titre: "Où êtes-vous bloqué ?", aide: "L'étape concernée et le message affiché", long: true },
+    ],
+  },
+  technique: {
+    emoji: "🔧", resume: "Panne, lenteur ou erreur avec nos DNS",
+    champs: [
+      { id: "symptome", titre: "Que se passe-t-il ?", choix: ["Plus aucun site ne s'ouvre", "Certains sites ne s'ouvrent pas", "C'est lent", "Coupures par moments", "Problème sur le site apnn.fr", "Autre"] },
+      { id: "debut", titre: "Depuis quand ?", aide: "Exemple : hier vers 18 h", facultatif: true },
+      { id: "reseau", titre: "Appareil et opérateur Internet", aide: "Exemple : Windows 11, fibre Orange en Wi-Fi", facultatif: true },
+      VERIFICATION,
+      { id: "description", titre: "Détails", aide: "Sites concernés, messages d'erreur, ce que vous avez déjà essayé", long: true },
+    ],
+  },
+  association: {
+    emoji: "🤝", resume: "Adhésion, don, bénévolat, partenariat",
+    champs: [
+      { id: "objet", titre: "Objet de la demande", choix: ["Adhésion", "Don ou financement", "Bénévolat", "Partenariat ou hébergement", "Presse", "Autre"] },
+      { id: "description", titre: "Votre demande", long: true },
+    ],
+  },
 };
 const RESULTATS: Record<Exclude<Verdict, "refus">, string> = {
   bloque: "🛡️ bloqué par nos listes",
@@ -41,26 +77,36 @@ const RESULTATS: Record<Exclude<Verdict, "refus">, string> = {
 const estCategorie = (valeur: string | undefined): valeur is Categorie => valeur !== undefined && Object.hasOwn(CATEGORIES, valeur);
 const prive = (content: string) => ({ content, flags: MessageFlags.Ephemeral } as const);
 
+function creerChamp({ id, titre, aide, choix, long, facultatif }: Champ): LabelBuilder {
+  const champ = new LabelBuilder().setLabel(titre);
+  if (aide) champ.setDescription(aide);
+  if (choix) {
+    return champ.setStringSelectMenuComponent(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder("Choisir")
+      .setRequired(!facultatif).addOptions(choix.map((c) => ({ label: c, value: c }))));
+  }
+  return champ.setTextInputComponent(new TextInputBuilder().setCustomId(id).setRequired(!facultatif)
+    .setStyle(long ? TextInputStyle.Paragraph : TextInputStyle.Short).setMaxLength(long ? 900 : 200));
+}
+
 export function creerFormulaire(categorie: Categorie): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(`ticket:envoyer:${categorie}`)
     .setTitle(`Ticket : ${CATEGORIES[categorie]}`)
-    .addLabelComponents(FORMULAIRES[categorie].map(({ id, titre, exemple, long }) => new LabelBuilder()
-      .setLabel(titre)
-      .setTextInputComponent(new TextInputBuilder().setCustomId(id).setPlaceholder(exemple).setRequired(true)
-        .setStyle(long ? TextInputStyle.Paragraph : TextInputStyle.Short).setMaxLength(long ? 900 : 200))));
+    .addLabelComponents(SUJETS[categorie].champs.map(creerChamp));
 }
 
 export function composerPanneau(): RESTPostAPIChannelMessageJSONBody {
   const embed = new EmbedBuilder().setTitle("🎫 Contacter l'équipe").setColor(COULEURS.vert).setDescription([
-    "Choisissez un sujet : un fil privé s'ouvre entre vous et l'équipe de l'APNN.",
+    "Choisissez un sujet dans la liste et remplissez le formulaire : un fil privé s'ouvre entre vous et l'équipe de l'APNN.",
     "",
     `Un ticket est fermé après ${INACTIVITE_JOURS} jours sans message, et supprimé ${CONSERVATION_JOURS} jours après sa fermeture.`,
     "Discord voit ce que vous y écrivez. Pour l'éviter : contact@apnn.fr.",
   ].join("\n"));
-  const boutons = new ActionRowBuilder<ButtonBuilder>().addComponents(Object.entries(CATEGORIES).map(([id, nom]) =>
-    new ButtonBuilder().setCustomId(`ticket:ouvrir:${id}`).setLabel(nom).setEmoji(EMOJIS[id as Categorie]).setStyle(ButtonStyle.Secondary)));
-  return { embeds: [embed.toJSON()], components: [boutons.toJSON()], allowed_mentions: { parse: [] } };
+  const liste = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder().setCustomId("ticket:sujet").setPlaceholder("Quel est le sujet de votre demande ?")
+      .addOptions(Object.entries(SUJETS).map(([value, { emoji, resume }]) =>
+        ({ label: CATEGORIES[value as Categorie], description: resume, value, emoji: { name: emoji } }))));
+  return { embeds: [embed.toJSON()], components: [liste.toJSON()], allowed_mentions: { parse: [] } };
 }
 
 function boutonsTicket(categorie: Categorie, pris: boolean): ActionRowBuilder<ButtonBuilder> {
@@ -77,7 +123,7 @@ export function composerTicket(
   numero: number, categorie: Categorie, membre: string, equipe: string, reponses: { nom: string; valeur: string }[],
 ): RESTPostAPIChannelMessageJSONBody {
   const embed = new EmbedBuilder()
-    .setTitle(`${EMOJIS[categorie]} Ticket ${numeroLisible(numero)} : ${CATEGORIES[categorie]}`)
+    .setTitle(`${SUJETS[categorie].emoji} Ticket ${numeroLisible(numero)} : ${CATEGORIES[categorie]}`)
     .setColor(COULEURS.orange)
     .setDescription("L'équipe vous répondra ici. Vous pouvez ajouter des précisions ou des captures d'écran.")
     // Un lien masqué dans la réponse d'un membre pourrait tromper l'équipe
@@ -97,6 +143,7 @@ export interface DependancesTicket {
   equipe: string;
   estDeLEquipe(interaction: BaseInteraction): Promise<boolean>;
   publierPanneau(message: RESTPostAPIChannelMessageJSONBody): Promise<void>;
+  actualiserPanneau(id: string, message: RESTPostAPIChannelMessageJSONBody): Promise<void>;
   interroger?(nom: string): Promise<Resultat>;
 }
 
@@ -164,12 +211,17 @@ export function creerTicket(d: DependancesTicket): Commande {
     }
   }
 
+  async function menu(interaction: StringSelectMenuInteraction): Promise<void> {
+    const categorie = interaction.values[0];
+    if (!estCategorie(categorie)) return;
+    await interaction.showModal(creerFormulaire(categorie));
+    // Discord garde le choix affiché : sans cela, un formulaire annulé ne pourrait pas être rouvert sur le même sujet
+    await d.actualiserPanneau(interaction.message.id, composerPanneau())
+      .catch((erreur: unknown) => journaliserErreur("Remise à zéro de la liste des sujets", erreur));
+  }
+
   async function bouton(interaction: ButtonInteraction): Promise<void> {
-    const [, action, categorie] = interaction.customId.split(":");
-    if (action === "ouvrir") {
-      if (estCategorie(categorie)) await interaction.showModal(creerFormulaire(categorie));
-      return;
-    }
+    const action = interaction.customId.split(":")[1];
     await interaction.deferUpdate();
     const ticket = gestion.trouver(interaction.channelId);
     if (!ticket || ticket.clos !== null) {
@@ -200,12 +252,17 @@ export function creerTicket(d: DependancesTicket): Commande {
     const categorie = interaction.customId.split(":")[2];
     if (!estCategorie(categorie)) return;
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    const reponses = FORMULAIRES[categorie].map(({ id, titre }) => ({ id, nom: titre, valeur: interaction.fields.getTextInputValue(id).trim() }));
+    const reponses = SUJETS[categorie].champs.map(({ id, titre, choix }) => ({
+      id, nom: titre,
+      valeur: choix ? interaction.fields.getStringSelectValues(id).join(", ") : interaction.fields.getTextInputValue(id).trim(),
+    })).filter((r) => r.valeur);
+    const guide = Object.values(GUIDES).find((g) => g.nom === reponses.find((r) => r.id === "appareil")?.valeur);
+    if (guide) reponses.push({ id: "guide", nom: "Marche à suivre", valeur: `https://apnn.fr/configuration/#${guide.ancre}` });
 
     let domaine: string | null = null;
     if (categorie === "faux-positif") {
-      const reponse = reponses.find((r) => r.id === "domaine")!;
-      const lu = lireNom(reponse.valeur);
+      const reponse = reponses.find((r) => r.id === "domaine");
+      const lu = reponse && lireNom(reponse.valeur);
       if (!lu || lu.inverse || !lu.nom.includes(".") || lu.nom === ".") {
         await interaction.editReply("Ce n'est pas un nom de domaine. Exemple : `exemple.fr`.");
         return;
@@ -218,7 +275,7 @@ export function creerTicket(d: DependancesTicket): Commande {
         return;
       }
       reponse.valeur = domaine;
-      reponses.push({ id: "verification", nom: "Vérification", valeur: v ? RESULTATS[v] : "impossible, dns.apnn.fr n'a pas répondu au bot" });
+      reponses.push({ id: "blocage", nom: "Vérification du blocage", valeur: v ? RESULTATS[v] : "impossible, dns.apnn.fr n'a pas répondu au bot" });
     }
 
     if (!autoriserOuverture(interaction.user.id)) {
@@ -244,8 +301,8 @@ export function creerTicket(d: DependancesTicket): Commande {
       .addSubcommand((s) => s.setName("rouvrir").setDescription("Rouvrir un ticket fermé (équipe)")
         .addIntegerOption((o) => o.setName("numero").setDescription("Numéro du ticket").setRequired(true).setMinValue(1)))
       .addSubcommand((s) => s.setName("liste").setDescription("Lister les tickets ouverts (équipe)"))
-      .addSubcommand((s) => s.setName("panneau").setDescription("Publier les boutons d'ouverture dans le salon des tickets (équipe)"))
+      .addSubcommand((s) => s.setName("panneau").setDescription("Publier la liste des sujets dans le salon des tickets (équipe)"))
       .toJSON(),
-    executer, bouton, formulaire,
+    executer, menu, bouton, formulaire,
   };
 }

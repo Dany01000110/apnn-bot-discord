@@ -1,11 +1,13 @@
 import type {
   ButtonInteraction, ChatInputCommandInteraction, ModalSubmitInteraction, RESTPostAPIChatInputApplicationCommandsJSONBody,
+  StringSelectMenuInteraction,
 } from "discord.js";
 
 export interface Commande {
   definition: RESTPostAPIChatInputApplicationCommandsJSONBody;
   executer(interaction: ChatInputCommandInteraction): Promise<void>;
-  /** Boutons et formulaires dont le `customId` commence par « nom de la commande: » */
+  /** Listes, boutons et formulaires dont le `customId` commence par « nom de la commande: » */
+  menu?(interaction: StringSelectMenuInteraction): Promise<void>;
   bouton?(interaction: ButtonInteraction): Promise<void>;
   formulaire?(interaction: ModalSubmitInteraction): Promise<void>;
 }

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import type { ButtonInteraction, ChatInputCommandInteraction, ModalSubmitInteraction } from "discord.js";
+import type { ButtonInteraction, ChatInputCommandInteraction, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
 import { composerPanneau, composerTicket, creerFormulaire, creerTicket } from "../src/commandes/ticket.ts";
 import type { Resultat } from "../src/dns.ts";
 import { chargerTickets, enregistrerTickets } from "../src/memoire.ts";
@@ -17,7 +17,7 @@ const NORMAL = { code: 0, reponses: [{}], ede: [] } as unknown as Resultat;
 function preparer(equipe = true, dns: () => Promise<Resultat> = async () => BLOQUE) {
   const m = {
     t: 0, echec: "", actions: [] as string[], disque: null as Registre | null,
-    activite: new Map<string, number | null>(), panneaux: 0, fils: 0,
+    activite: new Map<string, number | null>(), panneaux: 0, fils: 0, panneauEnPanne: false, actualises: [] as string[], messages: [] as unknown[],
   };
   const noter = (action: string, ...details: string[]) => {
     if (m.echec === action) throw new Error("Discord en panne");
@@ -26,7 +26,7 @@ function preparer(equipe = true, dns: () => Promise<Resultat> = async () => BLOQ
   const gestion = new GestionTickets({ prochain: 1, tickets: [] }, {
     creerFil: async () => { noter("creer"); const fil = `fil${++m.fils}`; m.activite.set(fil, m.t); return fil; },
     ajouterMembre: async (fil, membre) => noter("ajouter", fil, membre),
-    poster: async (fil, { content }) => noter("poster", fil, content ?? ""),
+    poster: async (fil, message) => { noter("poster", fil, message.content ?? ""); m.messages.push(message); },
     verrouiller: async (fil, v) => noter(v ? "verrouiller" : "deverrouiller", fil),
     supprimer: async (fil) => noter("supprimer", fil),
     derniereActivite: async (fil) => m.activite.get(fil) ?? null,
@@ -34,6 +34,7 @@ function preparer(equipe = true, dns: () => Promise<Resultat> = async () => BLOQ
   const commande = creerTicket({
     gestion, equipe: "77", estDeLEquipe: async () => equipe,
     publierPanneau: async () => { m.panneaux++; }, interroger: dns,
+    actualiserPanneau: async (id) => { if (m.panneauEnPanne) throw new Error("Discord en panne"); m.actualises.push(id); },
   });
   const reponses: string[] = [];
   const base = (fil: string) => ({
@@ -46,8 +47,14 @@ function preparer(equipe = true, dns: () => Promise<Resultat> = async () => BLOQ
     m, gestion, reponses,
     soumettre: (categorie: Categorie, champs: Record<string, string>, membre = "42") => commande.formulaire!({
       ...base("salon"), user: { id: membre }, customId: `ticket:envoyer:${categorie}`,
-      fields: { getTextInputValue: (id: string) => champs[id] ?? "" },
+      fields: {
+        getTextInputValue: (id: string) => champs[id] ?? "",
+        getStringSelectValues: (id: string) => (champs[id] ? [champs[id]] : []),
+      },
     } as unknown as ModalSubmitInteraction),
+    choisir: (sujet: string) => commande.menu!({
+      ...base("salon"), customId: "ticket:sujet", values: [sujet], message: { id: "panneau" },
+    } as unknown as StringSelectMenuInteraction),
     cliquer: (action: string, fil: string) => commande.bouton!({
       ...base(fil), customId: `ticket:${action}`, message: { embeds: [{ title: "x" }] },
     } as unknown as ButtonInteraction),
@@ -195,4 +202,33 @@ test("les messages et formulaires respectent les limites de Discord", () => {
 
 test("dateIdentifiant lit la date d'un identifiant Discord", () => {
   assert.equal(dateIdentifiant("175928847299117063"), 1462015105796);
+});
+
+test("choisir un sujet ouvre son formulaire et remet la liste à zéro", async () => {
+  const { m, choisir, reponses } = preparer();
+  for (const c of Object.keys(CATEGORIES)) await choisir(c);
+  await choisir("inconnu");
+  assert.deepEqual(reponses, Object.keys(CATEGORIES).map((c) => `ticket:envoyer:${c}`));
+  assert.equal(m.actualises.length, 4);
+  const sortie = mock.method(console, "error", () => {});
+  m.panneauEnPanne = true;
+  await assert.doesNotReject(choisir("technique"));
+  sortie.mock.restore();
+});
+
+test("le ticket reprend les réponses remplies et le guide de l'appareil", async () => {
+  const { m, soumettre } = preparer();
+  await soumettre("configuration", { appareil: "Windows 11", description: "Étape 2" });
+  const [message] = m.messages as { embeds: { fields: { name: string; value: string }[] }[] }[];
+  assert.deepEqual(message!.embeds[0]!.fields.map((f) => [f.name, f.value]), [
+    ["Appareil ou logiciel", "Windows 11"], ["Où êtes-vous bloqué ?", "Étape 2"],
+    ["Marche à suivre", "https://apnn.fr/configuration/#windows"],
+  ]);
+});
+
+test("chaque formulaire a cinq champs au plus, aux identifiants uniques", () => {
+  for (const c of Object.keys(CATEGORIES) as Categorie[]) {
+    const ids = creerFormulaire(c).toJSON().components.map((l) => (l as unknown as { component: { custom_id: string } }).component.custom_id);
+    assert.ok(ids.length <= 5 && new Set(ids).size === ids.length, c);
+  }
 });
