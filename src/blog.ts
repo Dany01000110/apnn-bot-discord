@@ -6,7 +6,6 @@ import { journaliserErreur } from "./journal.ts";
 const FLUX = "https://apnn.fr/blog/rss.xml";
 const DELAI_MS = 10_000;
 const INTERVALLE_MS = 10 * 60_000;
-/** Un article plus ancien n'est pas annoncé : un changement d'adresses du blog ne doit pas tout republier */
 const AGE_MAX_MS = 7 * 24 * 3600_000;
 const EXTRAIT_MAX = 350;
 
@@ -28,14 +27,12 @@ function extraire(html: string): string {
   return texte.length <= EXTRAIT_MAX ? texte : texte.slice(0, EXTRAIT_MAX).replace(/\s+\S*$/, "") + "…";
 }
 
-/** Lit le flux produit par Zola. Ce n'est pas un analyseur RSS général. */
 export function lireFlux(xml: string): Article[] {
   const articles = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, item]) => {
     const champ = (nom: string) => decoder(new RegExp(`<${nom}(?:\\s[^>]*)?>([\\s\\S]*?)</${nom}>`).exec(item!)?.[1]?.trim() ?? "");
     const lien = champ("link");
     return { id: champ("guid") || lien, titre: champ("title"), lien, date: Date.parse(champ("pubDate")), extrait: extraire(champ("description")) };
   });
-  // Un flux vide ou inattendu ne doit pas passer pour un blog sans article
   if (!articles.length || articles.some((a) => !a.titre || !a.lien.startsWith("https://apnn.fr/"))) throw new Error("Flux RSS inattendu");
   return articles;
 }
@@ -65,7 +62,6 @@ export interface MoyensBlog {
   enregistrer(vus: string[]): Promise<void>;
 }
 
-/** `vus` vaut `null` au tout premier lancement : les articles déjà en ligne sont alors retenus sans être annoncés */
 export async function releverBlog(vus: string[] | null, moyens: MoyensBlog, maintenant = Date.now()): Promise<string[] | null> {
   const retenir = async (nouveaux: string[]) => {
     try {
@@ -85,14 +81,12 @@ export async function releverBlog(vus: string[] | null, moyens: MoyensBlog, main
   }
   if (!vus) return retenir(articles.map((a) => a.id));
 
-  // Le flux va du plus récent au plus ancien, les annonces se font dans l'ordre de parution
   for (const article of articles.toReversed()) {
     if (vus.includes(article.id)) continue;
     if (!(maintenant - article.date > AGE_MAX_MS)) {
       try {
         await moyens.publier(article);
       } catch (erreur) {
-        // L'article reste non vu : il sera retenté au prochain relevé
         journaliserErreur("Annonce d'un article", erreur);
         return vus;
       }

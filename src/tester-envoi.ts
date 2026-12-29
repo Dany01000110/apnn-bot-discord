@@ -1,4 +1,3 @@
-// Envoie un message d'essai dans le salon des alertes ou du blog, pour vérifier les droits du bot.
 import { REST } from "discord.js";
 import { envoyer } from "./alertes.ts";
 import { lireDestination, obligatoire } from "./config.ts";

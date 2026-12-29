@@ -1,7 +1,5 @@
-// Décide quand alerter. Aucun accès au réseau ni au disque ici : tout est testable avec une suite de relevés.
 import { PERIME, type Etat } from "./etat.ts";
 
-/** Relevés consécutifs nécessaires avant d'annoncer un incident ou un rétablissement */
 export const SEUIL = 3;
 
 export const GRAVITES = ["ok", "mesures", "degrade", "injoignable", "panne"] as const;
@@ -9,14 +7,10 @@ export type Gravite = (typeof GRAVITES)[number];
 export interface Situation { gravite: Gravite; hors: string[] }
 
 export interface Suivi {
-  /** Dernière situation annoncée sur Discord */
   annonce: Situation;
-  /** Début de l'incident annoncé, en secondes Unix */
   debut: number | null;
-  /** Relevés consécutifs différents de l'annonce, et date du premier */
   ecarts: number;
   ecartDepuis: number;
-  /** Parmi eux, derniers relevés consécutifs sans incident, et date du premier */
   oks: number;
   okDepuis: number;
 }
@@ -26,9 +20,7 @@ export type Alerte =
   | { type: "retablissement"; debut: number; fin: number };
 
 export interface Observation {
-  /** Suivi à garder si rien n'a été annoncé, y compris quand l'envoi a échoué */
   suivi: Suivi;
-  /** Alerte à envoyer, et suivi à garder une fois l'envoi réussi */
   annonce?: { alerte: Alerte; suivi: Suivi };
 }
 
@@ -43,7 +35,6 @@ export function situer({ bilan, mesure, tempsDoh }: Etat): Situation {
     ? Object.entries({ ...mesure.frontaux, ...mesure.resolveurs }).filter(([, marche]) => !marche).map(([nom]) => nom).sort()
     : [];
   if (bilan === "panne") return { gravite: "panne", hors };
-  // Ni mesures ni DNS : si l'alerte peut partir, ce n'est pas le réseau du bot qui est coupé
   if (tempsDoh === null) return { gravite: bilan === "inconnu" ? "panne" : "injoignable", hors };
   if (bilan === "inconnu") return { gravite: "mesures", hors };
   return { gravite: bilan, hors };

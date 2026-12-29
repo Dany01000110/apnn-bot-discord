@@ -59,8 +59,6 @@ export function composer(alerte: Alerte, etat: Etat, role?: string): RESTPostAPI
   };
 }
 
-// L'API est appelée directement : sans intent, discord.js ne tient pas à jour la liste des salons
-/** Rend l'identifiant du message */
 export async function envoyer(rest: REST, { salon }: Destination, body: RESTPostAPIChannelMessageJSONBody): Promise<string> {
   return (await rest.post(Routes.channelMessages(salon), { body }) as APIMessage).id;
 }

@@ -1,7 +1,6 @@
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import { COULEURS, type Commande } from "./commande.ts";
 
-// Résumé de content/configuration.md (dépôt site), à mettre à jour avec cette page
 const IPV4 = "109.65.0.62";
 const IPV6 = "2a0c:b641:1a0::100";
 const HOTE = "dns.apnn.fr";

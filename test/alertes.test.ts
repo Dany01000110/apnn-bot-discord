@@ -17,7 +17,6 @@ function etat(a: number, b: number, tempsDoh: number | null = 10, ns1 = 1): Etat
 const OK = etat(1, 1), B_ARRETE = etat(1, 0), PANNE = etat(0, 0, null), MUET = etat(1, 1, null);
 const SANS_MESURE: Etat = { bilan: "inconnu", mesure: null, tempsDoh: 10 };
 
-/** Joue un relevé par minute et rend les alertes envoyées, avec la minute de leur envoi */
 async function jouer(etats: Etat[], suivi: Suivi = SUIVI_INITIAL, echecs: number[] = [], active: (minute: number) => Maintenance | null = () => null) {
   const envois: { minute: number; alerte: Alerte }[] = [];
   for (const [minute, e] of etats.entries()) {
@@ -102,7 +101,6 @@ test("dureeLisible", () => {
   assert.deepEqual([10, 720, 3900, 180000].map(dureeLisible), ["1 min", "12 min", "1 h 05", "2 j 2 h"]);
 });
 
-/** Maintenance active avant la minute donnée */
 const jusque = (fin: number, coupure: boolean) => (minute: number) =>
   minute < fin ? { debut: 0, fin: fin * 60, coupure, motif: null } : null;
 const alertesAvec = async (etats: Etat[], active: ReturnType<typeof jusque>) => (await jouer(etats, SUIVI_INITIAL, [], active)).resume;

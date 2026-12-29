@@ -1,4 +1,3 @@
-// Client DNS over HTTPS. Porté de static/lookup.js du dépôt apnn/site : le bot et la page donnent le même diagnostic.
 const ADRESSE = "https://dns.apnn.fr/dns-query?dns=";
 const DELAI_MS = 5000;
 
@@ -15,7 +14,6 @@ const OPT = 41, NSID = 3, EDE = 15;
 export interface Enregistrement { nom: string; type: string; ttl: number; valeur: string }
 export interface Reponse {
   code: number;
-  /** Réponse validée par DNSSEC (bit AD) */
   valide: boolean;
   reponses: Enregistrement[];
   ede: { code: number; texte: string }[];
@@ -28,7 +26,6 @@ export function nomCode(code: number): string {
   return CODES[code] ?? String(code);
 }
 
-/** Nom à interroger. Une adresse IP devient son nom inverse. `null` si la saisie est invalide. */
 export function lireNom(saisie: string): { nom: string; inverse: boolean } | null {
   let s = saisie.trim();
   try {
@@ -61,11 +58,9 @@ export function encoderQuestion(nom: string, type: TypeDns): Buffer {
   const labels = nom === "." ? [] : nom.split(".");
   const n = TYPES[type];
   return Buffer.from([
-    // Récursion demandée et bit AD, pour savoir si la réponse est validée
     0, 0, 1, 0x20, 0, 1, 0, 0, 0, 0, 0, 1,
     ...labels.flatMap((l) => [l.length, ...Buffer.from(l, "ascii")]),
     0, n >> 8, n & 255, 0, 1,
-    // EDNS, avec l'option NSID qui demande le nom du résolveur
     0, 0, OPT, 4, 208, 0, 0, 0, 0, 0, 4, 0, NSID, 0, 0,
   ]);
 }

@@ -4,7 +4,6 @@ import { decoderReponse, encoderQuestion, lireNom, verdict } from "../src/dns.ts
 
 const nom = (n: string) => Buffer.concat([...n.split(".").map((l) => Buffer.from([l.length, ...Buffer.from(l)])), Buffer.from([0])]);
 
-/** Réponse à une question A, avec des enregistrements A et des codes EDE */
 function reponse(code: number, adresses: number[][], ede: number[] = []): Buffer {
   const options = ede.flatMap((c) => [0, 15, 0, 2, c >> 8, c & 255]);
   return Buffer.concat([

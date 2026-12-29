@@ -1,15 +1,11 @@
-// État des serveurs, avec les mêmes règles que static/status.js du dépôt apnn/site.
 import { interroger } from "./dns.ts";
 
-const ADRESSE = "https://apnn.fr/etat/serveurs.json";
+const ADRESSE = "https://apnn.fr/status/health.json";
 const DELAI_MS = 5000;
-/** Au-delà de cet âge, en secondes, on ne sait plus si le service fonctionne */
 export const PERIME = 300;
 
 export interface Mesure {
-  /** Date de la mesure, en secondes Unix */
   date: number;
-  /** Âge à la réception, d'après l'horloge du serveur web */
   age: number;
   frontaux: Record<string, boolean>;
   resolveurs: Record<string, boolean>;
@@ -51,7 +47,6 @@ async function chargerMesure(): Promise<Mesure | null> {
   }
 }
 
-/** Question réelle au résolveur : distingue une panne du site d'une panne du DNS */
 async function testerDoh(): Promise<number | null> {
   try {
     const r = await interroger("apnn.fr", "A");

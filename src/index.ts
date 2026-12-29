@@ -1,41 +1,33 @@
 import {
-  Client, DiscordAPIError, Events, MessageFlags, RESTJSONErrorCodes, Routes, type APIGuildMember, type BaseInteraction, type Interaction,
+  Client, DiscordAPIError, Events, MessageFlags, RESTJSONErrorCodes, Routes, type APIGuildMember, type BaseInteraction,
 } from "discord.js";
-import { setTimeout as attendre } from "node:timers/promises";
 import { composer, envoyer } from "./alertes.ts";
 import { chargerFlux, composerArticle, suivreBlog } from "./blog.ts";
 import { creerCommandes } from "./commandes/index.ts";
 import { composerMaintenance } from "./commandes/maintenance.ts";
-import { lireBureau, lireDestination, lireTickets, obligatoire, type Destination } from "./config.ts";
-import { verifierEquipe } from "./droits.ts";
+import { lireBureau, lireDestination, obligatoire, type Destination } from "./config.ts";
 import { chargerEtat } from "./etat.ts";
 import { journaliserErreur } from "./journal.ts";
 import { creerLimite } from "./limite.ts";
 import { GestionMaintenance } from "./maintenance.ts";
 import {
-  charger, chargerArticles, chargerMaintenance, chargerStatut, chargerTickets,
-  enregistrer, enregistrerArticles, enregistrerMaintenance, enregistrerStatut, enregistrerTickets,
+  charger, chargerArticles, chargerMaintenance, chargerStatut,
+  enregistrer, enregistrerArticles, enregistrerMaintenance, enregistrerStatut,
 } from "./memoire.ts";
-import { creerSalonTickets } from "./salon-tickets.ts";
 import { MessageStatut } from "./statut.ts";
 import { surveiller } from "./surveillance.ts";
-import { GestionTickets } from "./tickets.ts";
 
 const jeton = obligatoire("DISCORD_TOKEN");
 const serveur = obligatoire("DISCORD_GUILD_ID");
 const destination = lireDestination("ALERT");
 const blog = lireDestination("BLOG");
 const bureau = lireBureau(destination);
-const reglagesTickets = lireTickets();
 const FICHIER_SUIVI = "donnees/incidents.json";
 const FICHIER_BLOG = "donnees/blog.json";
 const FICHIER_MAINTENANCE = "donnees/maintenance.json";
 const FICHIER_STATUT = "donnees/statut.json";
-const FICHIER_TICKETS = "donnees/tickets.json";
-const ENTRETIEN_TICKETS_MS = 3600_000;
 const autoriser = creerLimite(3000);
 
-// Aucun intent : le bot ne reçoit ni les messages, ni la liste des membres
 const client = new Client({ intents: [], allowedMentions: { parse: [] } });
 
 const gestion = new GestionMaintenance(await chargerMaintenance(FICHIER_MAINTENANCE), {
@@ -52,22 +44,9 @@ async function aLeRole({ guildId, user }: BaseInteraction, role: string): Promis
   return membre.roles.includes(role);
 }
 
-const tickets = reglagesTickets && new GestionTickets(
-  await chargerTickets(FICHIER_TICKETS),
-  creerSalonTickets(client.rest, reglagesTickets.salon),
-  (registre) => enregistrerTickets(FICHIER_TICKETS, registre),
-);
-
 const commandes = creerCommandes({
   gestion,
   estDuBureau: bureau ? (interaction) => aLeRole(interaction, bureau) : undefined,
-  ticket: tickets && reglagesTickets ? {
-    gestion: tickets,
-    equipe: reglagesTickets.equipe,
-    estDeLEquipe: (interaction) => aLeRole(interaction, reglagesTickets.equipe),
-    publierPanneau: async (message) => { await envoyer(client.rest, reglagesTickets, message); },
-    actualiserPanneau: async (id, body) => { await client.rest.patch(Routes.channelMessage(reglagesTickets.salon, id), { body }); },
-  } : undefined,
 });
 
 client.once(Events.ClientReady, async (pret) => {
@@ -78,10 +57,9 @@ client.once(Events.ClientReady, async (pret) => {
     journaliserErreur("Installation des commandes (le bot est-il invité sur DISCORD_GUILD_ID ?)", erreur);
     await arreter(1);
   }
-  await Promise.all([demarrerAlertes(), demarrerBlog(), demarrerTickets()]);
+  await Promise.all([demarrerAlertes(), demarrerBlog()]);
 });
 
-// Une mauvaise configuration doit se voir au démarrage, pas le jour de la panne
 async function verifierSalon({ salon }: Destination, nom: string): Promise<void> {
   try {
     await client.rest.get(Routes.channel(salon));
@@ -103,24 +81,6 @@ async function demarrerBlog(): Promise<void> {
     publier: async (article) => { await envoyer(client.rest, blog, composerArticle(article, blog.role)); },
     enregistrer: (v) => enregistrerArticles(FICHIER_BLOG, v),
   });
-}
-
-async function demarrerTickets(): Promise<void> {
-  if (!tickets || !reglagesTickets) {
-    console.log("Tickets désactivés : DISCORD_TICKET_CHANNEL_ID n'est pas défini.");
-    return;
-  }
-  await verifierSalon(reglagesTickets, "des tickets");
-  try {
-    for (const probleme of await verifierEquipe(client.rest, serveur, reglagesTickets)) console.error(`Tickets, à corriger : ${probleme}`);
-  } catch (erreur) {
-    journaliserErreur("Vérification des droits de l'équipe", erreur);
-  }
-  console.log("Tickets activés.");
-  for (;;) {
-    await tickets.entretenir();
-    await attendre(ENTRETIEN_TICKETS_MS);
-  }
 }
 
 async function demarrerAlertes(): Promise<void> {
@@ -152,38 +112,22 @@ async function demarrerAlertes(): Promise<void> {
   }, (etat) => statut.actualiser(etat, gestion.active()));
 }
 
-async function traiter(interaction: Interaction): Promise<void> {
-  if (interaction.isChatInputCommand()) {
-    const commande = commandes.get(interaction.commandName);
-    if (!commande) return;
+client.on(Events.InteractionCreate, async (interaction) => {
+  if (!interaction.isChatInputCommand()) return;
+  const commande = commandes.get(interaction.commandName);
+  if (!commande) return;
+  try {
     if (!autoriser(interaction.user.id)) {
       await interaction.reply({ content: "Patientez quelques secondes avant de recommencer.", flags: MessageFlags.Ephemeral });
       return;
     }
     await commande.executer(interaction);
-  } else if (interaction.isStringSelectMenu()) {
-    await commandes.get(interaction.customId.split(":")[0]!)?.menu?.(interaction);
-  } else if (interaction.isButton()) {
-    await commandes.get(interaction.customId.split(":")[0]!)?.bouton?.(interaction);
-  } else if (interaction.isModalSubmit()) {
-    await commandes.get(interaction.customId.split(":")[0]!)?.formulaire?.(interaction);
-  }
-}
-
-client.on(Events.InteractionCreate, async (interaction) => {
-  try {
-    await traiter(interaction);
   } catch (erreur) {
-    if (!interaction.isRepliable()) return;
-    const origine = interaction.isChatInputCommand() ? `/${interaction.commandName}` : "customId" in interaction ? interaction.customId : "";
-    journaliserErreur(`Interaction ${origine}`, erreur);
+    journaliserErreur(`Commande /${interaction.commandName}`, erreur);
     const content = "Une erreur est survenue. Réessayez dans un instant.";
-    const reponse = { content, flags: MessageFlags.Ephemeral } as const;
-    let envoi: Promise<unknown>;
-    if (!interaction.deferred && !interaction.replied) envoi = interaction.reply(reponse);
-    // Pour un bouton, editReply remplacerait le message qui le porte
-    else if (interaction.isMessageComponent()) envoi = interaction.followUp(reponse);
-    else envoi = interaction.editReply({ content });
+    const envoi = interaction.deferred || interaction.replied
+      ? interaction.editReply({ content })
+      : interaction.reply({ content, flags: MessageFlags.Ephemeral });
     await envoi.catch((e: unknown) => journaliserErreur("Réponse d'erreur", e));
   }
 });

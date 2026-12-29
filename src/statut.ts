@@ -1,4 +1,3 @@
-// Message d'état permanent du salon des alertes : un seul message, modifié sur place, donc sans notification.
 import type { RESTPostAPIChannelMessageJSONBody } from "discord.js";
 import { presenterEtat } from "./commandes/status.ts";
 import type { Etat } from "./etat.ts";
@@ -6,14 +5,12 @@ import { situer } from "./incidents.ts";
 import { journaliserErreur } from "./journal.ts";
 import type { Maintenance } from "./maintenance.ts";
 
-/** Sans changement d'état, le message n'est modifié qu'à cet intervalle */
 const RAFRAICHISSEMENT_MS = 5 * 60_000;
 
 export interface Emplacement { salon: string; message: string }
 
 export interface MoyensStatut {
   publier(message: RESTPostAPIChannelMessageJSONBody): Promise<string>;
-  /** Faux si le message n'existe plus */
   modifier(id: string, message: RESTPostAPIChannelMessageJSONBody): Promise<boolean>;
   enregistrer(emplacement: Emplacement): Promise<void>;
 }
@@ -30,7 +27,6 @@ export class MessageStatut {
   private affiche = { cle: "", date: 0 };
 
   constructor(emplacement: Emplacement | null, salon: string, moyens: MoyensStatut) {
-    // Un message laissé dans un ancien salon n'est pas repris
     this.message = emplacement?.salon === salon ? emplacement.message : null;
     this.salon = salon;
     this.moyens = moyens;
