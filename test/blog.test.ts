@@ -68,5 +68,8 @@ test("un échec du flux ou de Discord est retenté sans rien perdre", async () =
 });
 
 test("chaque guide de /config tient dans un message", () => {
-  for (const guide of Object.values(GUIDES)) assert.doesNotThrow(() => presenterGuide(guide).toJSON(), guide.nom);
+  for (const guide of Object.values(GUIDES)) {
+    const { embeds, components } = presenterGuide(guide);
+    assert.doesNotThrow(() => [...embeds, ...components].map((e) => e.toJSON()), guide.nom);
+  }
 });

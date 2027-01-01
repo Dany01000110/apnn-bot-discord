@@ -10,7 +10,7 @@ TypeScript exécuté directement par Node, sans étape de compilation. discord.j
 |---|---|---|
 | `/status` | État des serveurs et test DoH depuis le bot | Privée |
 | `/lookup nom [type]` | Interroge `dns.apnn.fr` : résolu, bloqué, inexistant ou en erreur | Privée |
-| `/config appareil` | Marche à suivre pour utiliser les DNS de l'APNN | Publique |
+| `/config appareil` | Marche à suivre pour utiliser les DNS de l'APNN | Privée |
 | `/maintenance debut duree coupure [motif]` | Suspend les alertes, ou modifie la maintenance en cours (bureau) | Privée, annonce dans le salon des alertes |
 | `/maintenance fin` | Termine la maintenance (bureau) | Privée, annonce dans le salon des alertes |
 
