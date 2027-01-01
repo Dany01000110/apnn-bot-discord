@@ -1,4 +1,4 @@
-import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
+import { EmbedBuilder, MessageFlags, SlashCommandBuilder } from "discord.js";
 import { chargerEtat, type Bilan, type Etat } from "../etat.ts";
 import type { GestionMaintenance, Maintenance } from "../maintenance.ts";
 import { COULEURS, type Commande } from "./commande.ts";
@@ -45,7 +45,7 @@ export const creerStatus = (gestion: GestionMaintenance): Commande => ({
     .setDescription("État du résolveur DNS de l'APNN")
     .toJSON(),
   async executer(interaction) {
-    await interaction.deferReply();
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     await interaction.editReply({ embeds: [presenterEtat(await chargerEtat(), gestion.active())] });
   },
 });
