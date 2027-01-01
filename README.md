@@ -104,3 +104,7 @@ test/
 - Aucun intent : le bot ne reçoit ni les messages, ni la liste des membres.
 - Les noms demandés dans `/lookup` ne sont jamais journalisés. Les erreurs passent par `journaliserErreur`, qui n'en garde que le nom et le code : ne pas utiliser `console.error(erreur)`.
 - Aucun identifiant de membre n'est écrit sur disque.
+
+## Licence
+
+[MIT](LICENSE)

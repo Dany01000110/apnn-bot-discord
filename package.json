@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Bot Discord de l'APNN : état et diagnostic du résolveur dns.apnn.fr",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"
